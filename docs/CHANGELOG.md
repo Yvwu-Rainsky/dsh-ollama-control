@@ -1,5 +1,29 @@
 # 变更日志
 
+## 1.1.2 — 2026-12-01
+
+### 目录整理
+
+根目录从 21 个文件降到 9 个。测试移到 `test/`，长文档移到 `docs/`，`README.md` 和 `LICENSE` 留在根目录。
+
+测试原先用 `path.resolve('index.js')` 依赖工作目录，移动后失效；改成从 `import.meta.dirname` 解析，任何目录下调用都能找到。
+
+### `npm test`
+
+`node --test` 不认识这些文件里的自定义 `test()` 实现，直接报 `test failed`。改为 `test/run-all.mjs` 逐个 spawn 并汇总，123 个用例。
+
+### 文档补齐
+
+- README 明确说明**仓库不附带提示词**：`prompts/` 在本机 `OllamaHome` 下，被 `.gitignore` 排除，不同主机不同模型内容完全不同
+- `docs/TROUBLESHOOT.md` 重写：原来还在讲已废弃的 `prompts.json`，路径写死 `D:\Ollama`，日志格式也和当前实现对不上
+
+### 修复插件无法激活
+
+`webServer.register` 只按 `(kind, path)` 判重，忽略 `method`。为 `/ollama-console/prompts` 分别注册 GET 和 POST 会抛 `duplicate exact route`，整个插件 fail。合并成一个 handler 内部按 `request.method` 分发。
+
+同时给 `status` / `start` / `stop` / `open` 补了 method 守卫——它们原先对任何 verb 都执行，包括 GET。
+
+---
 ## 1.1.1 — 2026-12-01
 
 ### 修复：`-AdapterPort` / `-OllamaPort` 参数无效

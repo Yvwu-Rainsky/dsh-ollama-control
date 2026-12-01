@@ -1,108 +1,100 @@
-# 保存失败排查指南
+# 排查指南
 
-## 现在的埋点
+## 第一现场：日志
 
-每次保存都会写日志到 **`D:\Ollama\ollama-console.log`**。这是判断问题的第一现场。
-
-## 排查步骤
-
-### 第一步：点一次保存，然后看日志
+每次读写都会记一行，路径在 `<OllamaHome>\ollama-console.log`：
 
 ```powershell
-Get-Content "D:\Ollama\ollama-console.log" -Tail 20
+Get-Content "<OllamaHome>\ollama-console.log" -Tail 20
 ```
 
-### 第二步：按结果对照
+`<OllamaHome>` 默认是 `D:\Ollama`，装到别处就换成你的路径。
+
+## 按日志对照
 
 | 日志内容 | 含义 | 下一步 |
 |---|---|---|
-| **完全没有新行** | 请求根本没到服务端 | 前端问题：路由未注册，或浏览器缓存旧 bundle |
-| `POST /prompts received: {...}` 但后面没有 `wrote` | 请求到了，但校验失败 | 看代码里的 `rejected` 行，会写明原因 |
-| `POST /prompts rejected: ...` | 校验不通过 | 日志里有明确原因（模型名空、重复等） |
-| `POST /prompts wrote N rule(s) ... readback reports M` | 写入成功 | 比较 N 和 M：**不等**说明读回有问题 |
-| `POST /prompts write failed: ...` | 写盘失败 | 权限或文件被占用 |
-| 有 `wrote` 但 mtime 没变 | 写到了别的文件 | 跑下面的自检 |
+| **完全没有新行** | 请求没到服务端 | 前端问题：路由没注册，或浏览器跑的是旧 bundle。先 `Ctrl+Shift+R` |
+| `POST /prompts action=save model=X` 后面没有 `wrote` | 请求到了，写入前失败 | 往下看是否有 `failed:` 行，那里写明原因 |
+| `POST /prompts failed: ...` | 校验或写盘失败 | 原因直接在行内：模型名非法、文件被占用等 |
+| `wrote X.txt` | 写入成功 | 去 `prompts\` 目录确认文件确实变了 |
+| `mode X.txt -> append` | 注入方式切换成功 | — |
+| `open <path>: opened ...` | 编辑器已拉起 | — |
 
-### 第三步：验证插件读的是哪个文件
+## 确认插件读的是哪个目录
 
-在浏览器里打开（需要已登录）：
-
-```
-http://127.0.0.1:56948/ollama-console/prompts?debug=1
-```
-
-返回的 JSON 里：
-- `file` —— 插件真正读写的路径
-- `exists` —— 文件是否存在
-- `stat.mtime` —— 文件最后修改时间（毫秒时间戳）
-- `pid` —— 处理请求的进程 ID
-- `doc` —— 实际读到的内容
-
-### 第四步：确认磁盘真的没变
-
-```powershell
-# 连续跑两次，对比 mtime
-Get-Item "D:\Ollama\prompts.json" | Select-Object Length,LastWriteTime
-```
-
----
-
-## 已知修复过的 bug
-
-### 1. 空 model 静默丢规则（已修）
-
-旧代码 `if (!model) return null` 会**静默丢弃**规则，接口还返回 `ok: true`。前端看到成功就刷新，规则消失。
-
-现在返回 400：
+浏览器里打开（需已登录）：
 
 ```
-每条规则都必须填模型名（不能为空或纯空格）
+http://127.0.0.1:<你的端口>/ollama-console/prompts?debug=1
 ```
 
-### 2. 错误信息是 undefined（已修）
+返回的 JSON：
 
-旧代码 `response.json()` 在 401/404 时抛 `SyntaxError`，或返回 `{ok:false}` 但没有 `error` 字段，界面显示「保存失败」却不说为什么。
+| 字段 | 含义 |
+|---|---|
+| `dir` | 插件真正读写的目录 |
+| `exists` | 目录是否存在 |
+| `listing` | 目录里的文件与 mtime |
+| `pid` | 处理请求的进程 ID |
+| `doc` | 实际解析出的规则 |
 
-现在 `readJson` 会给出：
+`dir` 和你以为的不一样，就是路径配错了。
 
-```
-保存提示词失败 (HTTP 401): unauthorized
-```
-
-### 3. 保存后不校验回显（已修）
-
-现在会检查服务器返回的规则列表里是否有刚存的那条：
-
-```js
-const saved = (result.rules || []).some(r => r.model === model)
-if (!saved) {
-  setError('保存后该规则不见了 — 服务器拒绝了这条规则，内容未生效')
-}
-```
-
-### 4. 重开后总是选中第一条（已修）
-
-旧代码 `load()` 固定 `setSelected(data.rules[0].model)`。如果你编辑的是第二条规则，重开面板永远显示第一条 —— **看起来像"没保存"，其实保存了**。
-
-现在会保留当前选中的 model。
-
----
-
-## 如果日志显示请求根本没到
-
-说明浏览器没发出去，或发了被拦。检查：
+## 请求根本没到时
 
 1. **F12 → Network → 点保存**，看有没有 `prompts` 这条请求
-2. 有请求但 401 → 鉴权问题，重新登录
-3. 有请求但 404 → 路由没注册，插件没加载成功
-4. 没请求 → 前端代码旧，需要重启 DSH
+2. 有请求但 **401** → 鉴权问题，重新登录 DSH
+3. 有请求但 **404** → 路由没注册，插件没加载成功（见下面的「插件激活失败」）
+4. 有请求但 **405** → 方法不对。`/prompts` 同时支持 GET 和 POST；`/start`、`/stop`、`/open` 只接受 POST
+5. 没请求 → 前端代码旧，`Ctrl+Shift+R` 硬刷新
 
-## 强制刷新前端
+## 插件激活失败
 
-浏览器里 **Ctrl+Shift+R** 硬刷新，清掉 client bundle 缓存。
+在 DSH 的插件列表里看到 `failed`，常见原因：
 
-## 什么时候需要重启
+### `webserver: duplicate exact route "/ollama-console/xxx"`
 
-- 改了 `index.js`（host 半边）→ 必须重启 DSH
-- 改了 `client.js`（浏览器半边）→ 有可能 HMR 自动重载，不行就重启
-- 只是改 `D:\Ollama\prompts.json` → 不用重启，代理按 mtime 自动重读
+同一个 `(kind, path)` 注册了两次。DSH 的 `webServer.register` **只按 `(kind, path)` 判重，忽略 `method`**，所以不能为同一个路径分别声明 GET 和 POST——必须合并成一个 handler，在内部按 `request.method` 分发。
+
+### `cannot get property "webServer" without inject`
+
+Host 端用了 `ctx.webServer` 却没声明依赖。`index.js` 必须有：
+
+```js
+export const inject = ['webServer']
+```
+
+## 提示词明明改了却没生效
+
+按顺序查：
+
+1. **文件名和模型名对得上吗？** 没有 `#model:` 行时，文件名就是模型名（去掉 `.txt`）
+2. **有 `off` 文件吗？** `prompts\off` 存在时全局关闭注入
+3. **注入方式对吗？** `#mode: prepend` 是在原有 system 前面加；如果 DSH 的 system 更长，你写的可能被淹没
+4. **请求真的走代理了吗？** DSH 的 `baseURL` 必须是 `http://127.0.0.1:<AdapterPort>/v1`，不是 Ollama 的 11434
+5. 发一个请求，看响应头有没有 `x-prompt-injected: <模型名>`——**有值才说明注入生效了**
+
+## 什么时候需要重启 DSH
+
+| 改了什么 | 要重启吗 |
+|---|---|
+| `index.js`（Host 半边） | ✅ 必须 |
+| `client.js`（浏览器半边） | 可能 HMR 自动重载，不行就 `Ctrl+Shift+R`，再不行重启 |
+| `cordis.patch.yml` | ✅ 必须 |
+| `prompts/` 下的 `.txt` | ❌ 不用，代理按 mtime 自动重读 |
+| `ollama-adapter.v3.cjs` | ✅ 要，而且还得跑一次 `install.ps1` 把它复制过去 |
+
+## 已知踩过的坑
+
+### `.ps1` 带中文但不带 BOM
+
+PowerShell 5.1 会按 GBK 读 UTF-8 文件，中文字符串被误解析成代码，报一堆看不懂的「缺少右括号」。**含中文的 `.ps1` 必须存成 UTF-8 with BOM。**
+
+### `cmd.exe` 拉起的进程收不到 PowerShell 变量
+
+`install.ps1` 用 `Start-Process cmd.exe` 启动代理。`cmd.exe` 的子进程**只继承进程环境**，脚本里 `$var = 'x'` 这种 PowerShell 变量传不过去。要传配置给代理，必须用 `$env:VAR = 'x'`。
+
+### Windows 文件名不能带 `*`
+
+通配规则没法用文件名表达，所以写在文件内容第一行：`#model: qwen2.5-*`。

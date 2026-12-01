@@ -112,6 +112,15 @@ refs:
 **全部通过编辑 `.txt` 文件完成，面板只负责打开和预览。**
 Everything happens by editing `.txt` files; the panel only opens and previews them.
 
+> **仓库不附带任何提示词。** `prompts/` 在你的本机 `OllamaHome` 下，被 `.gitignore` 排除。
+> 提示词只对你自己的机器、你自己的模型有意义——不同主机、不同模型，内容完全不同。
+> 安装后目录是空的，需要你自己建。
+>
+> **No prompts ship with this repo.** `prompts/` lives under your local `OllamaHome` and
+> is excluded by `.gitignore`. A prompt is meaningful only for your machine and your
+> model; another host or another model needs entirely different content. The directory
+> starts empty after install.
+
 1. 打开面板：DSH 侧栏点 **Ollama** → **默认提示词**
 2. 点规则的「编辑」→ 记事本打开
 3. 改完 `Ctrl+S`
@@ -126,6 +135,13 @@ Effective immediately — no restart.
 <OllamaHome>\prompts\
   qwen2.5-7b.txt      ← 文件名就是模型名 / filename is the model name
 ```
+
+文件名不必等于真实模型名——它只是标识。真正的匹配规则看文件里的 `#model:` 行，
+没有这一行才用文件名当模型名。
+
+The filename need not equal a real model name — it is only an identifier. The actual
+matching rule comes from the `#model:` line inside the file; without that line the
+filename is used as the model name.
 
 文件名 = 模型名，文件内容 = 提示词。纯文本，不转义。
 Filename = model name, file body = prompt. Plain text, no escaping.
