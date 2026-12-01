@@ -1,36 +1,38 @@
-// 用真实插件路由，对真实生产文件做一次 mode 切换往返。
-// 运行: node test-real.mjs
-// 指定目标文件: 设置 TEST_PROMPT_FILE 环境变量，或用 OLLAMA_HOME 指向安装目录。
+// 用真实插件路由，对真实文件做一次 mode 切换往返。
+// 运行: node test/test-real.mjs
+//
+// 默认在临时目录里自建一个文件，不碰任何已有提示词——这个测试会真的写入
+// 并改写目标文件的头部，跑在别人正在用的提示词上会改坏它。
+// 要针对某个真实文件跑，显式设置 TEST_PROMPT_FILE。
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const OLLAMA_HOME = process.env.OLLAMA_HOME || 'D:\\Ollama'
-const PROMPTS_DIR = process.env.OLLAMA_PROMPTS_DIR || path.join(OLLAMA_HOME, 'prompts')
+let workDir
+let TARGET
+let ownedTemp = false
 
-// 优先用显式指定的文件；否则挑目录里第一个 .txt，这样任何环境都能跑。
-function pickTarget() {
-  if (process.env.TEST_PROMPT_FILE) return process.env.TEST_PROMPT_FILE
-  try {
-    const first = fs
-      .readdirSync(PROMPTS_DIR)
-      .filter(n => n.endsWith('.txt'))
-      .sort()[0]
-    return first ? path.join(PROMPTS_DIR, first) : null
-  } catch {
-    return null
+if (process.env.TEST_PROMPT_FILE) {
+  // 显式指定：尊重调用者的选择
+  TARGET = process.env.TEST_PROMPT_FILE
+  workDir = path.dirname(TARGET)
+  if (!fs.existsSync(TARGET)) {
+    console.log(`  · 跳过：TEST_PROMPT_FILE 指向的文件不存在 (${TARGET})`)
+    process.exit(0)
   }
+} else {
+  // 默认：临时目录里自建，绝不碰用户已有的提示词
+  workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'real-'))
+  ownedTemp = true
+  TARGET = path.join(workDir, 'e2e-model.txt')
+  fs.writeFileSync(TARGET, '这是一个用于测试往返的正文。\n第二行。\n', 'utf8')
 }
 
-const TARGET = pickTarget()
-const TARGET_FILE = TARGET ? path.basename(TARGET) : ''
+process.env.OLLAMA_PROMPTS_DIR = workDir
+
+const TARGET_FILE = path.basename(TARGET)
 const MODEL = TARGET_FILE.replace(/\.txt$/, '')
-
-if (!TARGET || !fs.existsSync(TARGET)) {
-  console.log(`  · 跳过：${PROMPTS_DIR} 下没有 .txt 文件`)
-  console.log(`    先新建一个提示词文件，或设置 TEST_PROMPT_FILE 指定目标。`)
-  process.exit(0)
-}
 
 const beforeSize = fs.statSync(TARGET).size
 const beforeText = fs.readFileSync(TARGET, 'utf8')
