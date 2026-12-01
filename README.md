@@ -243,6 +243,60 @@ $r.Headers['x-prompt-injected']
 
 ---
 
+## 安全边界 / Security
+
+**默认就是安全的：所有服务只监听 `127.0.0.1`，只有本机能连。**
+
+```js
+server.listen(LISTEN_PORT, '127.0.0.1', ...)
+```
+
+`127.0.0.1` 是回环地址，外部设备在网络上根本路由不到它。手机、同网段的另一台电脑都连不上——不是「被拦住」，是「没有入口」。
+
+**Safe out of the box: everything binds to `127.0.0.1`.** That is a loopback address no other machine can route to. It is not firewalled off; there is nothing to reach.
+
+### 如果你想让手机或另一台电脑用
+
+你可能会搜到这样的建议：把 `'127.0.0.1'` 改成 `'0.0.0.0'`，再放行防火墙端口。
+
+**改之前请先读这一节。**
+
+**Ollama 没有任何鉴权。** 这一层的代理同样没有。一旦端口对外可达，同网段任何扫描到它的人都能：
+
+| 后果 | 说明 |
+|---|---|
+| **免费用你的 GPU** | 你的显卡变成别人的免费算力，电费和发热你出 |
+| **读你本机能读到的内容** | `prompt` 里可以要求模型输出它能访问的东西 |
+| **批量占用** | 脚本扫 `192.168.x.0/24`，开着就自动注册使用 |
+
+The advice you will find — flip the bind to `'0.0.0.0'` and open the firewall — is a real trap. **Ollama has no authentication, and neither does this proxy.** Any port reachable on the LAN is a free GPU plus a file-reading oracle for whoever scans it first.
+
+### 需要远程访问时的正确做法
+
+```
+手机 ──HTTPS──► 反代（验 token）──► 11435 代理 ──► 11434 Ollama
+                    ↑
+              没有 token 直接 403
+```
+
+1. **用反向代理挡在前面**（Caddy / nginx）
+2. **代理层做 token 鉴权**，直接拒绝无 token 请求
+3. **走 HTTPS**——否则 token 在局域网明文传输，抓包即失效
+4. **限流**，防止暴力猜 token
+5. **不要把 11434 直接暴露**，只暴露反代那一个端口
+
+`0.0.0.0` 可以改，但改完必须有东西挡在前面。裸奔的 `0.0.0.0` 等于把机器借给整栋楼。
+
+You can rebind, but something must stand in front. A bare `0.0.0.0` is lending the machine to everyone on the network.
+
+### 这一点对本项目尤其重要
+
+代理会**注入 system prompt**。如果它对外可达，攻击者不仅能白用算力，还能看到或影响注入的内容——如果那份提示词里写了只有你知道的东西，它也会一起暴露。
+
+**The proxy injects a system prompt.** Exposing it leaks more than compute: if that prompt contains anything private, it goes with it.
+
+---
+
 ## 排查 / Troubleshooting
 
 **先看这两项**——本项目的 bug 几乎都在这里：Ollama 装在哪个目录，11435 端口有没有被占。
