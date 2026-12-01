@@ -13,12 +13,12 @@ const mod = await import(pathToFileURL(path.resolve('index.js')).href)
 const routes = new Map()
 mod.apply({
   effect: f => f(),
-  webServer: { register: d => { routes.set(`${d.method} ${d.path}`, d.handler); return () => {} } },
+  webServer: { register: d => { routes.set(d.path, d.handler); return () => {} } },
 })
 
-function mkReq(p) {
+function mkReq(p, method = 'GET') {
   const b = p === undefined ? [] : [Buffer.from(JSON.stringify(p), 'utf8')]
-  return { async *[Symbol.asyncIterator]() { for (const x of b) yield x } }
+  return { method, async *[Symbol.asyncIterator]() { for (const x of b) yield x } }
 }
 function mkRes() {
   const c = { status: 0, body: '' }
@@ -26,12 +26,12 @@ function mkRes() {
 }
 async function POST(route, payload) {
   const { c, res } = mkRes()
-  await route(mkReq(payload), res)
+  await route(mkReq(payload, 'POST'), res)
   const parsed = JSON.parse(c.body)
   return Object.assign({ status: c.status }, parsed)
 }
 
-const openRoute = routes.get('POST /ollama-console/open')
+const openRoute = routes.get('/ollama-console/open')
 
 let pass = 0, fail = 0
 async function test(name, fn) {

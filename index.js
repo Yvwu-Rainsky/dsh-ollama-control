@@ -465,13 +465,27 @@ function sendJson(response, status, payload) {
   response.end(body)
 }
 
+/**
+ * The webServer registry keys uniqueness on (kind, path) and ignores `method`,
+ * so a route cannot say which verb it wants. Each handler checks its own and
+ * answers 405 for anything else. Returns true when the caller should continue.
+ */
+function requireMethod(request, response, expected) {
+  const actual = (request.method || 'GET').toUpperCase()
+  if (actual === expected) return true
+  // Not every response double implements setHeader; absence must not mask the 405.
+  if (typeof response.setHeader === 'function') response.setHeader('allow', expected)
+  sendJson(response, 405, { ok: false, error: `需要 ${expected}，收到 ${actual}` })
+  return false
+}
+
 export function apply(ctx) {
   ctx.effect(() => {
     const disposeStatus = ctx.webServer.register({
       kind: 'exact',
       path: '/ollama-console/status',
-      method: 'GET',
-      handler: async (_request, response) => {
+      handler: async (request, response) => {
+        if (!requireMethod(request, response, 'GET')) return
         try {
           const [ollamaUp, adapterUp, ps, gpu] = await Promise.all([
             probePort(OLLAMA_PORT),
@@ -496,8 +510,8 @@ export function apply(ctx) {
     const disposeStart = ctx.webServer.register({
       kind: 'exact',
       path: '/ollama-console/start',
-      method: 'POST',
-      handler: async (_request, response) => {
+      handler: async (request, response) => {
+        if (!requireMethod(request, response, 'POST')) return
         const result = await runEnsureScript()
         const [ollamaUp, adapterUp] = await Promise.all([probePort(OLLAMA_PORT), probePort(ADAPTER_PORT)])
         sendJson(response, 200, { ...result, ollamaUp, adapterUp })
@@ -507,8 +521,8 @@ export function apply(ctx) {
     const disposeStop = ctx.webServer.register({
       kind: 'exact',
       path: '/ollama-console/stop',
-      method: 'POST',
       handler: async (request, response) => {
+        if (!requireMethod(request, response, 'POST')) return
         await readJsonBody(request)
         const result = await stopServices()
         // Give the OS a moment to release the listening sockets.
@@ -518,38 +532,72 @@ export function apply(ctx) {
       },
     })
 
-    const disposeGetPrompts = ctx.webServer.register({
+    // One route serves both verbs: the webServer registry keys uniqueness on
+    // (kind, path) and ignores `method`, so registering GET and POST separately
+    // throws "duplicate exact route". Dispatch inside the handler instead.
+    const disposePrompts = ctx.webServer.register({
       kind: 'exact',
       path: '/ollama-console/prompts',
-      method: 'GET',
       handler: async (request, response) => {
-        const url = new URL(request.url || '/', 'http://127.0.0.1')
-        // ?debug=1 proves which directory this process actually reads.
-        if (url.searchParams.get('debug') === '1') {
-          let listing = null
-          try {
-            listing = fs.readdirSync(PROMPTS_DIR).map(name => {
-              try {
-                const st = fs.statSync(path.join(PROMPTS_DIR, name))
-                return { name, size: st.size, mtime: st.mtimeMs }
-              } catch {
-                return { name, error: 'stat failed' }
-              }
+        const verb = (request.method || 'GET').toUpperCase()
+
+        if (verb === 'GET') {
+          const url = new URL(request.url || '/', 'http://127.0.0.1')
+          // ?debug=1 proves which directory this process actually reads.
+          if (url.searchParams.get('debug') === '1') {
+            let listing = null
+            try {
+              listing = fs.readdirSync(PROMPTS_DIR).map(name => {
+                try {
+                  const st = fs.statSync(path.join(PROMPTS_DIR, name))
+                  return { name, size: st.size, mtime: st.mtimeMs }
+                } catch {
+                  return { name, error: 'stat failed' }
+                }
+              })
+            } catch (error) {
+              listing = { error: error.code || error.message }
+            }
+            sendJson(response, 200, {
+              dir: PROMPTS_DIR,
+              exists: fs.existsSync(PROMPTS_DIR),
+              listing,
+              cwd: process.cwd(),
+              pid: process.pid,
+              doc: readPrompts(),
             })
-          } catch (error) {
-            listing = { error: error.code || error.message }
+            return
           }
-          sendJson(response, 200, {
-            dir: PROMPTS_DIR,
-            exists: fs.existsSync(PROMPTS_DIR),
-            listing,
-            cwd: process.cwd(),
-            pid: process.pid,
-            doc: readPrompts(),
-          })
+          sendJson(response, 200, { ...readPrompts(), dir: PROMPTS_DIR })
           return
         }
-        sendJson(response, 200, { ...readPrompts(), dir: PROMPTS_DIR })
+
+        if (verb !== 'POST') {
+          sendJson(response, 405, { ok: false, error: `不支持的 method: ${verb}` })
+          return
+        }
+
+        const body = await readJsonBody(request)
+        const action = body && typeof body.action === 'string' ? body.action : 'save'
+        log(`POST /prompts action=${action} model=${body?.model ?? ''}`)
+        try {
+          if (action === 'delete') {
+            deleteRule(body.model)
+          } else if (action === 'toggle') {
+            setEnabled(body.enabled !== false)
+          } else if (action === 'setmode') {
+            const changed = setRuleMode(body.model, body.mode, body.file)
+            log(`mode ${changed.file} -> ${changed.mode}`)
+          } else {
+            const file = writeRule(body)
+            log(`wrote ${file}`)
+          }
+          const after = readPrompts()
+          sendJson(response, 200, { ok: true, ...after, dir: PROMPTS_DIR })
+        } catch (error) {
+          log(`POST /prompts failed: ${error.message}`)
+          sendJson(response, 400, { ok: false, error: error.message })
+        }
       },
     })
 
@@ -557,8 +605,8 @@ export function apply(ctx) {
     const disposeOpenPrompts = ctx.webServer.register({
       kind: 'exact',
       path: '/ollama-console/open',
-      method: 'POST',
       handler: async (request, response) => {
+        if (!requireMethod(request, response, 'POST')) return
         const body = await readJsonBody(request)
         try {
           if (body && body.target === 'dir') {
@@ -599,41 +647,11 @@ export function apply(ctx) {
       },
     })
 
-    const disposePutPrompts = ctx.webServer.register({
-      kind: 'exact',
-      path: '/ollama-console/prompts',
-      method: 'POST',
-      handler: async (request, response) => {
-        const body = await readJsonBody(request)
-        const action = body && typeof body.action === 'string' ? body.action : 'save'
-        log(`POST /prompts action=${action} model=${body?.model ?? ''}`)
-        try {
-          if (action === 'delete') {
-            deleteRule(body.model)
-          } else if (action === 'toggle') {
-            setEnabled(body.enabled !== false)
-          } else if (action === 'setmode') {
-            const changed = setRuleMode(body.model, body.mode, body.file)
-            log(`mode ${changed.file} -> ${changed.mode}`)
-          } else {
-            const file = writeRule(body)
-            log(`wrote ${file}`)
-          }
-          const after = readPrompts()
-          sendJson(response, 200, { ok: true, ...after, dir: PROMPTS_DIR })
-        } catch (error) {
-          log(`POST /prompts failed: ${error.message}`)
-          sendJson(response, 400, { ok: false, error: error.message })
-        }
-      },
-    })
-
     return () => {
       disposeStatus()
       disposeStart()
       disposeStop()
-      disposeGetPrompts()
-      disposePutPrompts()
+      disposePrompts()
       disposeOpenPrompts()
     }
   })

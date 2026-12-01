@@ -39,13 +39,13 @@ const mod = await import(pathToFileURL(path.resolve('index.js')).href)
 const routes = new Map()
 mod.apply({
   effect: f => f(),
-  webServer: { register: d => { routes.set(`${d.method} ${d.path}`, d.handler); return () => {} } },
+  webServer: { register: d => { routes.set(d.path, d.handler); return () => {} } },
 })
 
-function mkReq(payload) {
+function mkReq(payload, method = 'GET') {
   // GET has no body; only encode when a payload is actually supplied.
   const b = payload === undefined ? [] : [Buffer.from(JSON.stringify(payload), 'utf8')]
-  return { async *[Symbol.asyncIterator]() { for (const x of b) yield x } }
+  return { method, async *[Symbol.asyncIterator]() { for (const x of b) yield x } }
 }
 function mkRes() {
   const c = { status: 0, body: '' }
@@ -53,12 +53,12 @@ function mkRes() {
 }
 async function GET() {
   const { c, res } = mkRes()
-  await routes.get('GET /ollama-console/prompts')(mkReq(), res)
+  await routes.get('/ollama-console/prompts')(mkReq(), res)
   return JSON.parse(c.body)
 }
 async function POST(payload) {
   const { c, res } = mkRes()
-  await routes.get('POST /ollama-console/prompts')(mkReq(payload), res)
+  await routes.get('/ollama-console/prompts')(mkReq(payload, 'POST'), res)
   const parsed = JSON.parse(c.body)
   return Object.assign({ status: c.status }, parsed)
 }

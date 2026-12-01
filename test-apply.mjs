@@ -14,17 +14,17 @@ function makeHarness() {
     effect(fn) { return fn() },
     webServer: {
       register(def) {
-        routes.set(`${def.method} ${def.path}`, def.handler)
-        return () => routes.delete(`${def.method} ${def.path}`)
+        routes.set(def.path, def.handler)
+        return () => routes.delete(def.path)
       },
     },
   }
   return { ctx, routes }
 }
 
-function makeReqRes(payload) {
+function makeReqRes(payload, method = 'GET') {
   const chunks = payload === undefined ? [] : [Buffer.from(JSON.stringify(payload), 'utf8')]
-  const req = { async *[Symbol.asyncIterator]() { for (const c of chunks) yield c } }
+  const req = { method, async *[Symbol.asyncIterator]() { for (const c of chunks) yield c } }
   const captured = { status: 0, body: '' }
   const res = {
     writeHead(status) { captured.status = status },
@@ -33,8 +33,8 @@ function makeReqRes(payload) {
   return { req, res, captured }
 }
 
-async function call(handler, payload) {
-  const { req, res, captured } = makeReqRes(payload)
+async function call(handler, payload, method = 'GET') {
+  const { req, res, captured } = makeReqRes(payload, method)
   await handler(req, res)
   let json = null
   try { json = JSON.parse(captured.body) } catch { /* not JSON */ }
@@ -55,31 +55,33 @@ const mod = await import(pathToFileURL(PLUGIN).href)
 const { ctx, routes } = makeHarness()
 mod.apply(ctx)
 
-const getRoute = () => routes.get('GET /ollama-console/prompts')
-const postRoute = () => routes.get('POST /ollama-console/prompts')
+const getRoute = () => routes.get('/ollama-console/prompts')
+// POST 与 GET 共用同一个 handler，靠 request.method 区分；
+// 调用方通过 call(route, payload, 'POST') 指定。
+const postRoute = () => routes.get('/ollama-console/prompts')
 
-await test('apply 注册了 6 条路由', () => {
-  assert.equal(routes.size, 6, [...routes.keys()].join(', '))
+await test('apply 注册了 5 条路由', () => {
+  assert.equal(routes.size, 5, [...routes.keys()].join(', '))
 })
 
 await test('保留原有 status/start/stop', () => {
-  assert.ok(routes.has('GET /ollama-console/status'))
-  assert.ok(routes.has('POST /ollama-console/start'))
-  assert.ok(routes.has('POST /ollama-console/stop'))
+  assert.ok(routes.has('/ollama-console/status'))
+  assert.ok(routes.has('/ollama-console/start'))
+  assert.ok(routes.has('/ollama-console/stop'))
 })
 
 await test('注册了 open 路由', () => {
-  assert.ok(routes.has('POST /ollama-console/open'))
+  assert.ok(routes.has('/ollama-console/open'))
 })
 
 await test('open 拒绝不存在的文件', async () => {
-  const r = await call(routes.get('POST /ollama-console/open'), { model: 'no-such-model' })
+  const r = await call(routes.get('/ollama-console/open'), { model: 'no-such-model' }, 'POST')
   assert.equal(r.status, 404)
   assert.match(r.json.error, /不存在/)
 })
 
 await test('open 拒绝非法模型名', async () => {
-  const r = await call(routes.get('POST /ollama-console/open'), { model: 'a/b' })
+  const r = await call(routes.get('/ollama-console/open'), { model: 'a/b' }, 'POST')
   assert.equal(r.status, 400)
   assert.match(r.json.error, /文件名/)
 })
@@ -92,7 +94,7 @@ await test('空目录返回 0 条规则', async () => {
 })
 
 await test('保存一条规则写入 .txt', async () => {
-  const r = await call(postRoute(), { action: 'save', model: 'qwen2.5-7b', prompt: '正文内容' })
+  const r = await call(postRoute(), { action: 'save', model: 'qwen2.5-7b', prompt: '正文内容' }, 'POST')
   assert.equal(r.status, 200)
   assert.equal(r.json.ok, true)
   assert.equal(r.json.rules.length, 1)
@@ -106,7 +108,7 @@ await test('磁盘上是纯文本，无转义', () => {
 
 await test('多行文本原样落盘', async () => {
   const text = '第一行\n第二行\n"带引号"\nC:\\path\\to'
-  await call(postRoute(), { action: 'save', model: 'multi', prompt: text })
+  await call(postRoute(), { action: 'save', model: 'multi', prompt: text }, 'POST')
   const raw = fs.readFileSync(path.join(tmp, 'multi.txt'), 'utf8')
   assert.equal(raw, text)
 })
@@ -119,13 +121,13 @@ await test('GET 能读回刚才的规则', async () => {
 })
 
 await test('mode 非 prepend 时写入 #mode 行', async () => {
-  await call(postRoute(), { action: 'save', model: 'appmode', mode: 'append', prompt: 'X' })
+  await call(postRoute(), { action: 'save', model: 'appmode', mode: 'append', prompt: 'X' }, 'POST')
   const raw = fs.readFileSync(path.join(tmp, 'appmode.txt'), 'utf8')
   assert.match(raw, /^#mode: append\nX$/)
 })
 
 await test('通配规则写入安全文件名 + #model 行', async () => {
-  await call(postRoute(), { action: 'save', model: 'qwen2.5-3b-*', prompt: '通配' })
+  await call(postRoute(), { action: 'save', model: 'qwen2.5-3b-*', prompt: '通配' }, 'POST')
   const file = path.join(tmp, 'qwen2.5-3b-_star_.txt')
   assert.ok(fs.existsSync(file), '应创建安全文件名')
   const raw = fs.readFileSync(file, 'utf8')
@@ -135,38 +137,38 @@ await test('通配规则写入安全文件名 + #model 行', async () => {
 })
 
 await test('空模型名被拒绝', async () => {
-  const r = await call(postRoute(), { action: 'save', model: '  ', prompt: 'x' })
+  const r = await call(postRoute(), { action: 'save', model: '  ', prompt: 'x' }, 'POST')
   assert.equal(r.status, 400)
   assert.match(r.json.error, /模型名/)
 })
 
 await test('非法文件名字符被拒绝', async () => {
-  const r = await call(postRoute(), { action: 'save', model: 'a/b', prompt: 'x' })
+  const r = await call(postRoute(), { action: 'save', model: 'a/b', prompt: 'x' }, 'POST')
   assert.equal(r.status, 400)
   assert.match(r.json.error, /文件名/)
 })
 
 await test('删除规则', async () => {
-  const r = await call(postRoute(), { action: 'delete', model: 'multi' })
+  const r = await call(postRoute(), { action: 'delete', model: 'multi' }, 'POST')
   assert.equal(r.status, 200)
   assert.equal(r.json.rules.some(x => x.model === 'multi'), false)
   assert.equal(fs.existsSync(path.join(tmp, 'multi.txt')), false)
 })
 
 await test('删除不存在的规则不报错', async () => {
-  const r = await call(postRoute(), { action: 'delete', model: 'ghost' })
+  const r = await call(postRoute(), { action: 'delete', model: 'ghost' }, 'POST')
   assert.equal(r.status, 200)
   assert.equal(r.json.ok, true)
 })
 
 await test('toggle 关闭注入创建 off 文件', async () => {
-  const r = await call(postRoute(), { action: 'toggle', enabled: false })
+  const r = await call(postRoute(), { action: 'toggle', enabled: false }, 'POST')
   assert.equal(r.json.enabled, false)
   assert.ok(fs.existsSync(path.join(tmp, 'off')))
 })
 
 await test('toggle 开启删除 off 文件', async () => {
-  const r = await call(postRoute(), { action: 'toggle', enabled: true })
+  const r = await call(postRoute(), { action: 'toggle', enabled: true }, 'POST')
   assert.equal(r.json.enabled, true)
   assert.equal(fs.existsSync(path.join(tmp, 'off')), false)
 })
@@ -192,7 +194,7 @@ await test('手写文件（不经插件）能被 GET 读到', async () => {
 })
 
 await test('保存后立即可读（无缓存滞后）', async () => {
-  await call(postRoute(), { action: 'save', model: 'fresh', prompt: '刚写的' })
+  await call(postRoute(), { action: 'save', model: 'fresh', prompt: '刚写的' }, 'POST')
   const r = await call(getRoute())
   assert.equal(r.json.rules.find(x => x.model === 'fresh').prompt, '刚写的')
 })
