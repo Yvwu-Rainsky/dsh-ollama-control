@@ -1,4 +1,4 @@
-﻿window.__ModuleLoader__.load({
+window.__ModuleLoader__.load({
   id: '@local/ollama-console',
   factory(require) {
     const React = require('react')
@@ -185,7 +185,7 @@
     }
 
     async function savePrompts(rule) {
-      return postPrompts({ action: 'save', model: rule.model, mode: rule.mode, prompt: rule.prompt })
+      return postPrompts({ action: 'save', model: rule.model, prompt: rule.prompt })
     }
 
     async function deletePrompts(model) {
@@ -336,7 +336,7 @@
               },
                 h('span', { style: { ...styles.mono, flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis' } }, r.model),
                 h('span', { style: { opacity: 0.5, fontSize: 11, flex: '0 0 auto' } },
-                  `${r.mode || 'prepend'} · ${(r.prompt || '').length} 字`),
+                  `${(r.prompt || '').length} 字`),
                 h('button', {
                   type: 'button',
                   style: { ...styles.smallBtn, flex: '0 0 auto' },
@@ -348,8 +348,6 @@
         // ── 预览 ────────────────────────────────────────────────────────
         current
           ? h('div', null,
-              // Mode is read from the file's `#mode:` header. To change it, edit the
-              // file — same path as the prompt body, one mechanism, no second writer.
               h('div', {
                 style: {
                   display: 'flex', alignItems: 'center', gap: 8,
@@ -357,13 +355,9 @@
                   background: 'var(--dsw-surface-sunken, rgba(0,0,0,0.18))',
                 },
               },
-                h('span', { style: { ...styles.label, flex: '0 0 auto' } }, '注入方式'),
-                h('span', { style: { ...styles.mono, flex: '0 0 auto', fontWeight: 600 } },
-                  current.mode || 'prepend'),
-                h('span', { style: { ...styles.hint, flex: '1 1 auto', marginTop: 0, opacity: 0.45 } },
-                  current.mode === 'replace' ? '原有 system 被完全替换'
-                    : current.mode === 'append' ? '原有 system 在前，我们的在后'
-                      : '我们的在前，原有 system 在后'),
+                h('span', { style: { ...styles.label, flex: '0 0 auto' } }, '注入位置'),
+                h('span', { style: { ...styles.hint, flex: '1 1 auto', marginTop: 0, opacity: 0.55 } },
+                  '固定：我们的提示词在前，DSH 原有 system 在后'),
               ),
 
               h('div', { style: styles.field },
@@ -378,12 +372,7 @@
               ),
 
               h('div', { style: { ...styles.hint, lineHeight: 1.8 } },
-                '正文和注入方式都在文件里，点下面的「编辑文件」打开它。',
-                h('br'),
-                '注入方式写第一行：',
-                h('code', { style: { ...styles.mono, background: 'rgba(0,0,0,0.3)', padding: '1px 4px', borderRadius: 3 } },
-                  '#mode: append'),
-                '（可选 prepend / append / replace，不写默认 prepend）。'),
+                '正文就在文件里，点下面的「编辑文件」打开它。'),
 
               h('div', { style: { ...styles.actions, marginTop: 10 } },
                 h('button', {

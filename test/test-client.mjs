@@ -143,15 +143,7 @@ test('有「打开目录」入口', () => {
   assert.match(source, /openFile\(null\)/)
 })
 
-test('注入方式只读展示，不再有下拉框', () => {
-  assert.match(source, /注入方式/)
-  assert.ok(!/setPromptsMode/.test(source), '不应再有 setPromptsMode')
-  assert.ok(!/changeMode/.test(source), '不应再有 changeMode')
-})
 
-test('提示用户注入方式写在文件第一行', () => {
-  assert.match(source, /#mode: append/)
-})
 
 test('切回窗口时自动刷新', () => {
   assert.match(source, /addEventListener\('focus'/)

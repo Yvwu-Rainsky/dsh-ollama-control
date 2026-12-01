@@ -120,11 +120,6 @@ await test('GET 能读回刚才的规则', async () => {
   assert.equal(rule.prompt, '第一行\n第二行\n"带引号"\nC:\\path\\to')
 })
 
-await test('mode 非 prepend 时写入 #mode 行', async () => {
-  await call(postRoute(), { action: 'save', model: 'appmode', mode: 'append', prompt: 'X' }, 'POST')
-  const raw = fs.readFileSync(path.join(tmp, 'appmode.txt'), 'utf8')
-  assert.match(raw, /^#mode: append\nX$/)
-})
 
 await test('通配规则写入安全文件名 + #model 行', async () => {
   await call(postRoute(), { action: 'save', model: 'qwen2.5-3b-*', prompt: '通配' }, 'POST')

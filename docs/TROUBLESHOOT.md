@@ -18,7 +18,7 @@ Get-Content "<OllamaHome>\ollama-console.log" -Tail 20
 | `POST /prompts action=save model=X` 后面没有 `wrote` | 请求到了，写入前失败 | 往下看是否有 `failed:` 行，那里写明原因 |
 | `POST /prompts failed: ...` | 校验或写盘失败 | 原因直接在行内：模型名非法、文件被占用等 |
 | `wrote X.txt` | 写入成功 | 去 `prompts\` 目录确认文件确实变了 |
-| `mode X.txt -> append` | 注入方式切换成功 | — |
+| `mode X.txt -> append` | 旧的注入方式切换（已移除，新版不会再出现） | — |
 | `open <path>: opened ...` | 编辑器已拉起 | — |
 
 ## 确认插件读的是哪个目录
@@ -132,7 +132,7 @@ export const inject = ['webServer']
 
 1. **文件名和模型名对得上吗？** 没有 `#model:` 行时，文件名就是模型名（去掉 `.txt`）
 2. **有 `off` 文件吗？** `prompts\off` 存在时全局关闭注入
-3. **注入方式对吗？** `#mode: prepend` 是在原有 system 前面加；如果 DSH 的 system 更长，你写的可能被淹没
+3. **注入位置对吗？** 提示词固定加在原有 system **之前**；如果 DSH 的 system 更长，你写的可能被淹没
 4. **请求真的走代理了吗？** DSH 的 `baseURL` 必须是 `http://127.0.0.1:<AdapterPort>/v1`，不是 Ollama 的 11434
 5. 发一个请求，看响应头有没有 `x-prompt-injected: <模型名>`——**有值才说明注入生效了**
 

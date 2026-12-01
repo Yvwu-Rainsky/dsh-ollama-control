@@ -11,8 +11,7 @@
 //   *.txt                  → 兜底，匹配所有模型
 //   文件名就是模型名。文件内容就是提示词正文，不转义、不限格式。
 //
-// 可选：文件第一行写 `#mode: append` 或 `#mode: replace` 指定注入方式。
-// 默认 prepend（我们的在前，DSH 原有 system 在后）。
+// 注入位置固定：我们的提示词在前，DSH 原有 system 在后。
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -45,27 +44,20 @@ let cache = { stamp: '', rules: [] };
 function readRuleHeader(name, text) {
   const lines = text.split(/\r?\n/);
   let model = name.slice(0, -4);
-  let mode = 'prepend';
   let consumed = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     const modelMatch = /^#\s*model\s*:\s*(.+)$/i.exec(line);
-    const modeMatch = /^#\s*mode\s*:\s*(prepend|append|replace)\s*$/i.exec(line);
     if (modelMatch) {
       model = modelMatch[1].trim();
-      consumed = i + 1;
-      continue;
-    }
-    if (modeMatch) {
-      mode = modeMatch[1].toLowerCase();
       consumed = i + 1;
       continue;
     }
     break;
   }
 
-  return { model, mode, body: lines.slice(consumed).join('\n') };
+  return { model, body: lines.slice(consumed).join('\n') };
 }
 
 function loadPrompts() {
@@ -109,9 +101,9 @@ function loadPrompts() {
       continue;
     }
     if (!text.trim()) continue; // 空文件当作没有规则
-    const { model, mode, body } = readRuleHeader(name, text);
+    const { model, body } = readRuleHeader(name, text);
     if (!body.trim()) continue;
-    rules.push({ model, mode, prompt: body });
+    rules.push({ model, prompt: body });
   }
 
   cache = { stamp, rules };
@@ -157,31 +149,27 @@ function escapeRegex(s) {
 
 /**
  * 把提示词注入 messages。
+ *
+ * 位置固定：我们的提示词在前，宿主的 system 在后。这样宿主的工具说明和运行
+ * 上下文仍然完整，我们的内容先被读到。
  */
-function injectPrompt(messages, prompt, mode) {
+function injectPrompt(messages, prompt) {
   if (!Array.isArray(messages) || !messages.length) return messages;
 
-  const sysIndex = messages.findIndex(m => m && m.role === 'system');
-  const effectiveMode = mode || 'prepend';
+  const out = messages.slice();
+  const sysIndex = out.findIndex(m => m && m.role === 'system');
 
   if (sysIndex === -1) {
-    return [{ role: 'system', content: prompt }, ...messages];
+    out.unshift({ role: 'system', content: prompt });
+    return out;
   }
 
-  const original = messages[sysIndex];
+  const original = out[sysIndex];
   const originalText = typeof original.content === 'string' ? original.content : '';
-
-  let merged;
-  if (effectiveMode === 'replace') {
-    merged = prompt;
-  } else if (effectiveMode === 'append') {
-    merged = originalText ? `${originalText}\n\n${prompt}` : prompt;
-  } else {
-    merged = originalText ? `${prompt}\n\n${originalText}` : prompt;
-  }
-
-  const out = messages.slice();
-  out[sysIndex] = { ...original, content: merged };
+  out[sysIndex] = {
+    ...original,
+    content: originalText ? `${prompt}\n\n${originalText}` : prompt,
+  };
   return out;
 }
 
@@ -209,7 +197,7 @@ const server = http.createServer((req, res) => {
           const rules = loadPrompts();
           const rule = matchRule(rules, j.model);
           if (rule && rule.prompt.trim()) {
-            j.messages = injectPrompt(j.messages, rule.prompt, rule.mode);
+            j.messages = injectPrompt(j.messages, rule.prompt);
             injected = rule.model;
           }
         }

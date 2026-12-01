@@ -158,21 +158,11 @@ Filename = model name, file body = prompt. Plain text, no escaping.
 你说话简短活泼，每次不超过三句。
 ```
 
-### 带注入方式 / With an injection mode
+### 位置固定 / Fixed position
 
-第一行写 `#mode:` / first line declares it:
+提示词总是加在原有 system **之前**，DSH 自己的工具说明和运行上下文完整保留在后面。
 
-```
-#mode: append
-
-你是小助手，说话简短活泼。
-```
-
-| 方式 / Mode | 效果 / Effect |
-|---|---|
-| `prepend` | 自定义在前，原有 system 在后（**默认** / default） |
-| `append` | 原有 system 在前，自定义在后 |
-| `replace` | 完全丢掉原有 system / drop the original entirely |
+The prompt is always prepended to the existing system message, so DSH's own tool docs and runtime context stay intact after it.
 
 ### 通配规则 / Wildcard rules
 
@@ -183,7 +173,6 @@ Windows forbids `*` in filenames, so the pattern lives inside the file:
 
 ```
 #model: qwen2.5-*
-#mode: replace
 
 所有 7B 模型都用这个。
 ```
@@ -224,16 +213,6 @@ Different models differ in context window, quantisation and thinking behaviour; 
 - 长度不是问题。本地模型吃长 system 不吃力，真正的限制是你的上下文窗口
 
 A few thousand characters of continuous prose loses the model's attention. Structure it: hard constraints in their own block up front, the persona split into named sections, and phrased as positive instructions rather than prohibitions. Length itself is fine — a local model will happily carry a long system prompt; the real limit is your context window.
-
-### `prepend` 是默认，也是多数情况下的正确选择
-
-`prepend` 把你的内容放在 DSH 原有 system 之前，原来的工具说明和运行上下文都还在。绝大多数自定义人格该用它。
-
-只有当你**确定要覆盖** DSH 的默认行为，且清楚后果时，才用 `replace`。
-
-`prepend` keeps DSH's own system prompt (tool docs, runtime context) intact and puts yours in front. That is what almost every persona wants. Reserve `replace` for cases where you deliberately want to override the defaults and understand what you are dropping.
-
----
 
 ## 开关 / On and off
 
@@ -301,7 +280,7 @@ See [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md) for the environment-difference 
 | 路由 / Route | 作用 / Purpose |
 |---|---|
 | `GET /ollama-console/prompts` | 读所有规则；`?debug=1` 看目录详情 |
-| `POST /ollama-console/prompts` | `action` = `save` / `delete` / `toggle` / `setmode` |
+| `POST /ollama-console/prompts` | `action` = `save` / `delete` / `toggle` |
 | `POST /ollama-console/open` | 打开文件或目录 / open a file or the directory |
 | `GET /ollama-console/status` | 服务状态、显存、已加载模型 |
 | `POST /ollama-console/start` / `stop` | 启动 / 停止 Ollama |
@@ -322,10 +301,6 @@ Three approaches; the first two failed:
 关键决定是**去掉「网页里写文件」这条路**。没有第二个写入者，就没有写入失败的类别。
 
 The key decision was **removing "write files from the web page" entirely.** With a single writer, whole classes of write failures disappear.
-
-注入方式也一样——本来做了下拉框调 `/setmode`，但按钮在浏览器不响应，就改成写进文件第一行。
-
-Injection mode followed the same logic: it started as a dropdown calling `/setmode`, but the control did not respond in the browser, so the mode moved into the file's first line.
 
 ---
 
@@ -353,19 +328,18 @@ The machine every number above came from. **Not verified**: macOS, Linux, other 
 ## 测试 / Tests
 
 ```powershell
-node test/test-real.mjs      # 10 个 — 对生产文件的真实往返
+node test/test-real.mjs      # 11 个 — 对生产文件的真实往返
 node test/test-open.mjs      #  7 个 — 打开路由（含路径穿越防护）
-node test/test-mode.mjs      # 14 个 — 注入方式切换，正文不变
-node test/test-client.mjs    # 15 个 — 前端组件渲染
+node test/test-client.mjs    # 13 个 — 前端组件渲染
 node test/test-store.mjs     # 29 个 — 文件读写
-node test/test-apply.mjs     # 21 个 — 路由集成
+node test/test-apply.mjs     # 20 个 — 路由集成
 node test/test-adapter.mjs   # 15 个 — 注入逻辑
-node test/test-editor.mjs    # 12 个 — 编辑往返（新建/保存/重开）
+node test/test-editor.mjs    # 11 个 — 编辑往返（新建/保存/重开）
 ```
 
-共 123 个，全过。也可以用 
+共 106 个，全过。也可以用 
 pm test 一次跑完。测试用的模型名是占位符，不需要真实存在。
-123 total, all passing. Run them all with 
+106 total, all passing. Run them all with 
 pm test. Model names in tests are placeholders and need not exist.
 
 `test-real.mjs` 默认读 `<OllamaHome>\prompts\` 下第一个 `.txt`；也可用 `TEST_PROMPT_FILE` 指定。目录为空时优雅跳过。

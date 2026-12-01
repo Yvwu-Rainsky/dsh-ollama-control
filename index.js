@@ -222,7 +222,7 @@ async function readJsonBody(request) {
 // ─── prompt store (plain-text directory) ────────────────────────────────────
 //
 // One file per model: <model>.txt. The file body IS the prompt, verbatim.
-// An optional first line `#mode: append|replace` picks the injection strategy.
+// It is always prepended as a system message; the host's own system prompt stays.
 
 const DEFAULT_PROMPTS = { enabled: true, rules: [] }
 
@@ -233,21 +233,14 @@ const DEFAULT_PROMPTS = { enabled: true, rules: [] }
 function parseRuleFile(name, text) {
   const lines = text.split(/\r?\n/)
   let model = name.slice(0, -4)
-  let mode = 'prepend'
   let consumed = 0
 
-  // Directive lines at the top: #model: <pattern> / #mode: <strategy>
+  // One directive line at the top: #model: <pattern>
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim()
     const modelMatch = /^#\s*model\s*:\s*(.+)$/i.exec(line)
-    const modeMatch = /^#\s*mode\s*:\s*(prepend|append|replace)\s*$/i.exec(line)
     if (modelMatch) {
       model = modelMatch[1].trim()
-      consumed = i + 1
-      continue
-    }
-    if (modeMatch) {
-      mode = modeMatch[1].toLowerCase()
       consumed = i + 1
       continue
     }
@@ -255,7 +248,7 @@ function parseRuleFile(name, text) {
   }
 
   const body = lines.slice(consumed).join('\n')
-  return { model, mode, prompt: body }
+  return { model, prompt: body }
 }
 
 /** Turn a rule's model name into a safe file name, or explain why it cannot. */
@@ -304,7 +297,6 @@ function readPrompts() {
       id: parsed.model,
       model: parsed.model,
       label: '',
-      mode: parsed.mode,
       prompt: parsed.prompt,
       file: name,
     })
@@ -326,11 +318,9 @@ function writeRule(rule) {
   }
 
   fs.mkdirSync(PROMPTS_DIR, { recursive: true })
-  const mode = ['prepend', 'append', 'replace'].includes(rule.mode) ? rule.mode : 'prepend'
 
   const header = []
   if (named.needsModelLine) header.push(`#model: ${rule.model.trim()}`)
-  if (mode !== 'prepend') header.push(`#mode: ${mode}`)
   const payload = header.length ? `${header.join('\n')}\n${text}` : text
 
   const target = path.join(PROMPTS_DIR, named.file)
@@ -338,57 +328,6 @@ function writeRule(rule) {
   fs.writeFileSync(tmp, payload, 'utf8')
   fs.renameSync(tmp, target)
   return named.file
-}
-
-/**
- * Change only a rule's injection mode, leaving the prompt body byte-for-byte
- * intact. Address by FILE where possible: a wildcard rule (`#model: llama3-*`)
- * can live in any file name, so deriving the name from the model would miss it.
- */
-function setRuleMode(model, mode, file) {
-  const wanted = ['prepend', 'append', 'replace'].includes(mode) ? mode : 'prepend'
-  let named
-  if (file) {
-    // The caller named the file explicitly; trust it after a basename check.
-    const base = path.basename(String(file))
-    if (!base.toLowerCase().endsWith('.txt') || base.includes('..')) {
-      throw new Error(`文件名不合法: ${file}`)
-    }
-    named = { ok: true, file: base }
-  } else {
-    named = fileNameFor(model)
-    if (!named.ok) throw new Error(named.error)
-  }
-
-  const target = path.join(PROMPTS_DIR, named.file)
-  if (!fs.existsSync(target)) throw new Error(`${named.file} 不存在`)
-
-  const raw = fs.readFileSync(target, 'utf8')
-  const lines = raw.split(/\r?\n/)
-
-  // Strip any existing directive header, remembering whether #model was there.
-  let modelLine = null
-  let start = 0
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim()
-    const modelMatch = /^#\s*model\s*:\s*(.+)$/i.exec(line)
-    if (modelMatch) { modelLine = modelMatch[1].trim(); start = i + 1; continue }
-    if (/^#\s*mode\s*:/i.test(line)) { start = i + 1; continue }
-    break
-  }
-  const body = lines.slice(start).join('\n')
-
-  const header = []
-  // Preserve the declared model exactly as it was written.
-  const declared = modelLine || (named.needsModelLine ? String(model || '').trim() : '')
-  if (declared) header.push(`#model: ${declared}`)
-  if (wanted !== 'prepend') header.push(`#mode: ${wanted}`)
-  const payload = header.length ? `${header.join('\n')}\n${body}` : body
-
-  const tmp = path.join(PROMPTS_DIR, `.${named.file}.tmp`)
-  fs.writeFileSync(tmp, payload, 'utf8')
-  fs.renameSync(tmp, target)
-  return { file: named.file, mode: wanted }
 }
 
 /** Remove a model's file. Missing file is not an error. */
@@ -585,9 +524,6 @@ export function apply(ctx) {
             deleteRule(body.model)
           } else if (action === 'toggle') {
             setEnabled(body.enabled !== false)
-          } else if (action === 'setmode') {
-            const changed = setRuleMode(body.model, body.mode, body.file)
-            log(`mode ${changed.file} -> ${changed.mode}`)
           } else {
             const file = writeRule(body)
             log(`wrote ${file}`)

@@ -51,14 +51,14 @@ function makeEditor() {
 
   const adopt = (rule) => {
     const copy = rule
-      ? { model: rule.model, mode: rule.mode || 'prepend', prompt: rule.prompt || '' }
+      ? { model: rule.model, prompt: rule.prompt || '' }
       : null
     draft = copy
     original = copy ? { ...copy } : null
   }
 
   const same = (a, b) => Boolean(a && b)
-    && a.model === b.model && a.mode === b.mode && a.prompt === b.prompt
+    && a.model === b.model && a.prompt === b.prompt
 
   return {
     get doc() { return doc },
@@ -152,17 +152,6 @@ await test('新建 → 保存 → 重开，内容还在', async () => {
   assert.equal(reopened.draft.prompt, '这是 X 的提示词')
 })
 
-await test('改注入方式 → 保存 → 重开，方式还在', async () => {
-  const ed = makeEditor()
-  await ed.load()
-  ed.pick('model-x')
-  ed.update({ mode: 'replace' })
-  await ed.commit()
-
-  const reopened = makeEditor()
-  await reopened.load()
-  assert.equal(reopened.draft.mode, 'replace')
-})
 
 await test('改内容 → 保存 → 重开，内容还在', async () => {
   const ed = makeEditor()
@@ -185,15 +174,14 @@ await test('三条规则各自独立，改一条不影响其他', async () => {
     await ed.commit()
   }
   ed.pick('iso-b')
-  ed.update({ mode: 'append' })
+  ed.update({ prompt: 'iso-b 改过了' })
   await ed.commit()
 
   const reopened = makeEditor()
   await reopened.load()
   const byModel = Object.fromEntries(reopened.doc.rules.map(r => [r.model, r]))
-  assert.equal(byModel['iso-a'].mode, 'prepend', 'iso-a 不该被改动')
-  assert.equal(byModel['iso-b'].mode, 'append')
-  assert.equal(byModel['iso-c'].mode, 'prepend')
+  assert.equal(byModel['iso-a'].prompt, 'iso-a 的内容', 'iso-a 不该被改动')
+  assert.equal(byModel['iso-b'].prompt, 'iso-b 改过了')
   assert.equal(byModel['iso-c'].prompt, 'iso-c 的内容')
 })
 
