@@ -266,6 +266,23 @@ $r.Headers['x-prompt-injected']
 
 ## 排查 / Troubleshooting
 
+**先看这两项**——本项目的 bug 几乎都在这里：Ollama 装在哪个目录，11435 端口有没有被占。
+
+```powershell
+# Ollama 实际装在哪
+Get-Process ollama | Select-Object -ExpandProperty Path
+
+# 端口占用
+Get-NetTCPConnection -LocalPort 11434,11435 -State Listen -ErrorAction SilentlyContinue |
+  Select-Object LocalPort, OwningProcess
+```
+
+路径不对就带 `-OllamaHome` 重装；端口被占就换 `-AdapterPort`（记得同步改 `cordis.patch.yml` 的 `baseURL`）。
+
+**Check these two first** — nearly every bug here lives in them: where Ollama is installed, and whether port 11435 is taken. Wrong path → reinstall with `-OllamaHome`. Port taken → pick another with `-AdapterPort`, and update `baseURL` in `cordis.patch.yml` to match.
+
+日志：
+
 ```powershell
 Get-Content "<OllamaHome>\adapter.log" -Tail 10         # 代理是否重读了配置
 Get-Content "<OllamaHome>\ollama-console.log" -Tail 20  # 面板操作日志
@@ -274,8 +291,8 @@ Get-Content "<OllamaHome>\ollama-console.log" -Tail 20  # 面板操作日志
 面板底部有版本号，对不上说明浏览器跑的是旧 bundle，`Ctrl+Shift+R` 硬刷新。
 The panel footer shows a build stamp; if it is stale, hard-refresh with `Ctrl+Shift+R`.
 
-更多见 [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md)。
-See [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md) for more.
+更多见 [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md)，里面按环境差异列了可能的坑（Docker 版 Ollama、无 `nvidia-smi`、DSH 装在非默认位置等）。
+See [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md) for the environment-difference list (Dockerised Ollama, no `nvidia-smi`, DSH installed elsewhere, and so on).
 
 ---
 

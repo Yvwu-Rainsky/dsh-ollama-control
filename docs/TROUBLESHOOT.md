@@ -41,6 +41,67 @@ http://127.0.0.1:<你的端口>/ollama-console/prompts?debug=1
 
 `dir` 和你以为的不一样，就是路径配错了。
 
+## 先查这两项：路径和端口
+
+本项目的 bug 几乎全部集中在**两个可配置变量**上——默认值能跑，一改就炸。所以拿到别人的问题，先问这两句：
+
+### 1. Ollama 装在哪个目录
+
+```powershell
+# 装在哪？
+Get-Process ollama | Select-Object -ExpandProperty Path
+
+# 插件认为在哪？
+# 看插件启动时的日志，或直接查
+Test-Path "<你传的OllamaHome>\ollama-adapter.js"
+```
+
+**不一致的后果**：代理被复制到一个地方，但 DSH 指向另一个地方；或者 `ensure-running.ps1` 找不到，`/start` 按钮静默失败。
+
+**修**：重装一次，把 `-OllamaHome` 传对。
+
+```powershell
+.\install.ps1 -OllamaHome '<真实路径>'
+```
+
+同时确认 `cordis.patch.yml` 里的 `baseURL` 端口和 `-AdapterPort` 一致。
+
+### 2. 默认端口有没有被占用
+
+```powershell
+Get-NetTCPConnection -LocalPort 11434,11435 -State Listen -ErrorAction SilentlyContinue |
+  Select-Object LocalPort, OwningProcess
+```
+
+11434 被占 → Ollama 起不来；11435 被占 → 代理起不来（报 `EADDRINUSE`）。
+
+**如果占用者是别的程序**，换端口：
+
+```powershell
+.\install.ps1 -AdapterPort 11436
+# 然后 cordis.patch.yml 的 baseURL 也要改成 11436
+```
+
+**如果占用者是本项目自己的旧代理**，先停掉再重装：
+
+```powershell
+Get-NetTCPConnection -LocalPort 11435 -State Listen | ForEach-Object {
+  Stop-Process -Id $_.OwningProcess -Force
+}
+```
+
+### 其他环境差异
+
+默认值只在开发机上验证过。以下几种情况需要自己确认：
+
+| 差异 | 可能的表现 |
+|---|---|
+| Ollama 装在 C 盘或其他盘 | 上面的路径问题 |
+| 用了 Docker 版 Ollama | 端口映射不同，`127.0.0.1:11434` 可能连不上 |
+| 只装了 `ollama` 命令、没有 `ensure-running.ps1` | 面板的「启动」按钮调用它，不存在就失败 |
+| 机器上没有 `nvidia-smi` | 显存那行显示 `—`，其余功能正常 |
+| DSH 装在非默认位置 | `install.ps1` 找不到自带 node 时会回退到 PATH |
+
 ## 请求根本没到时
 
 1. **F12 → Network → 点保存**，看有没有 `prompts` 这条请求
