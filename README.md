@@ -1,6 +1,6 @@
 # dsh-ollama-control
 
-给 [DeepSeek Harness](https://github.com/deepseek-ai) 用的 Ollama 控制台。
+给 [DeepSeek Harness](https://github.com/deepseek-ai) 用的 Ollama 控制台。不使用ollama的agent，仅通过ollama代理拉起。
 An Ollama console for [DeepSeek Harness](https://github.com/deepseek-ai).
 
 在侧边栏管理本地模型服务（启动 / 停止 / 看显存），并给每个模型注入自定义 system prompt——全部通过编辑纯文本文件完成，改完即生效。
