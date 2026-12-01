@@ -1,6 +1,6 @@
 {
   "name": "@local/ollama-console",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Ollama console for DeepSeek Harness: manage local models and inject per-model system prompts",
