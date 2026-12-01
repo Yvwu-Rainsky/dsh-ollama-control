@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ollama console",
+    "description": "Start and stop the local Ollama server and its adapter proxy, and watch port health, VRAM use, and resident models from the sidebar footer."
+  }
+}

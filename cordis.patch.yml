@@ -1,0 +1,3 @@
+- insert:
+    - id: ollama-console
+      name: '@local/ollama-console'

@@ -1,0 +1,31 @@
+{
+  "name": "@local/ollama-console",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Ollama console for DeepSeek Harness: manage local models and inject per-model system prompts",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "ollama-adapter.v3.cjs",
+    "install.ps1",
+    "locale/*.json",
+    "README.md",
+    "TROUBLESHOOT.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}
