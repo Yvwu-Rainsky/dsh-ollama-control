@@ -1,33 +1,39 @@
 # dsh-ollama-control
 
-给 [DeepSeek Harness](https://github.com/deepseek-ai) 用的 Ollama 控制台。不使用ollama的agent，仅通过ollama代理拉起。
-An Ollama console for [DeepSeek Harness](https://github.com/deepseek-ai).
+给 [DeepSeek Harness](https://github.com/deepseek-ai) 用的 Ollama 控制台。**不使用 Ollama 自带的 agent，只把它的模型接进来。**
 
-在侧边栏管理本地模型服务（启动 / 停止 / 看显存），并给每个模型注入自定义 system prompt——全部通过编辑纯文本文件完成，改完即生效。
+An Ollama console for [DeepSeek Harness](https://github.com/deepseek-ai). **It does not use Ollama's own agent — it only borrows the models.**
 
-Start, stop, and monitor local models from the sidebar, and inject a custom system prompt per model — all driven by plain text files, effective on save.
+## 原理一句话 / How it works
 
-同时修掉了一个具体的 bug：Qwen3.5 默认开思考模式，会让 API 返回空内容且不报错。实测 7 种关闭写法，只有 `reasoning_effort: "none"` 有效，而大多数客户端不会发这个字段，本项目用一层本地代理强制补上。
+```
+DSH ──► 11435 代理 ──► 11434 Ollama
+          │
+          ├─ 补一个字段：reasoning_effort:"none"   （不加就返回空）
+          └─ 加一段提示词：按模型名匹配 prompts/*.txt
+```
 
-It also fixes a concrete bug: Qwen3.5 enables thinking by default, which makes the API return an empty response without reporting any error. Of 7 ways tested to turn it off, only `reasoning_effort: "none"` works — and most clients never send that field, so this project forces it in through a local proxy.
+**Ollama 只负责跑模型，DSH 负责当 agent。** 中间那个代理只做两件事：补字段、加提示词。
+
+**Ollama only runs the model; DSH stays the agent.** The proxy in between does exactly two things: patch one request field, and prepend one prompt.
+
+### 为什么需要那个字段
+
+Qwen3.5 默认开思考模式，token 全花在思考上，`content` 返回空字符串——**而且不报错**。实测 7 种关闭写法，只有 `reasoning_effort: "none"` 有效，但没有客户端会主动发它。
+
+Qwen3.5 thinks by default, burns the whole budget on reasoning, and returns an empty `content` **with no error**. Of 7 ways to disable it, only `reasoning_effort: "none"` works — and no client sends it on its own.
 
 ---
 
-## 它解决什么问题 / Why this exists
+## 功能 / What you get
 
-本地小模型接进 agent 框架时有两个具体障碍：
+- 侧边栏面板：启动 / 停止 Ollama，看显存和已加载模型
+- 每个模型一份 system prompt，改文本文件即生效
+- 面板只负责打开和预览文件，不写文件
 
-1. **Qwen3.5 默认开思考模式**，token 全花在思考上，API 返回空内容且不报错。实测 7 种关闭写法，只有 `reasoning_effort: "none"` 有效——而客户端不会自动发这个字段。
-2. **本地模型没有统一的人格 / 约束配置**，每个客户端都要单独塞 system prompt。
-
-这个插件用一个本地代理同时解决两件事：强制注入 `reasoning_effort: "none"`，并按模型名匹配注入 system prompt。
-
-Two concrete obstacles when plugging a small local model into an agent framework:
-
-1. **Qwen3.5 turns thinking on by default.** It burns the whole token budget on reasoning and returns an empty `content` with no error. Measured against 7 ways to disable it, only `reasoning_effort: "none"` works — and clients never send that field on their own.
-2. **No central place to give a local model a persona or constraints.** Every client needs its own system prompt plumbing.
-
-One local proxy solves both: it always injects `reasoning_effort: "none"`, and matches a system prompt to the requested model name.
+- Sidebar panel: start/stop Ollama, watch VRAM and resident models
+- One system prompt per model, edited as a plain text file
+- The panel opens and previews files; it never writes them
 
 ---
 
