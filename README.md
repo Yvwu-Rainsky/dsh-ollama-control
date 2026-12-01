@@ -159,7 +159,7 @@ Filename = model name, file body = prompt. Plain text, no escaping.
 ```
 #mode: append
 
-你是浮云，说话简短活泼。
+你是小助手，说话简短活泼。
 ```
 
 | 方式 / Mode | 效果 / Effect |
@@ -192,6 +192,40 @@ Windows forbids `*` in filenames, so the pattern lives inside the file:
 
 优先级：**精确匹配 > 通配匹配 > 兜底**。
 Priority: **exact > wildcard > fallback**.
+
+### 组织建议：按模型分文件，而不是按系列 / One file per model, not per family
+
+不同模型的上下文窗口、量化精度、思考行为都不一样，同一份提示词喂给 4B 和 9B，效果会差很远。实践中更省事的是**一个具体模型一个文件**：
+
+```
+prompts\
+  qwen35-4b-64k.txt        ← 4B + 64K 窗口，一份
+  qwen35-9b-32k.txt        ← 9B + 32K 窗口，另一份
+  wild-qwen.txt            ← 同系列兜底（#model: qwen*）
+```
+
+文件名带上下文长度不是必须的，但很有用——它提醒你这份提示词是给哪个窗口调过的。窗口变了，提示词长度也该跟着变。
+
+Different models differ in context window, quantisation and thinking behaviour; the same prompt behaves very differently on a 4B and a 9B. One file per concrete model is easier to maintain than one per family. Encoding the window size in the filename is optional but useful — it reminds you which window the prompt was tuned for.
+
+### 长提示词要分节 / Give a long prompt structure
+
+一份几千字的提示词如果堆成连续段落，模型会抓不住重点。建议：
+
+- **硬性约束单独成段**，用醒目的标记（如 `--必读--`），放在最前面
+- **人格描述分章节**，每节一个明确主题，而不是一段话说完
+- **正面描述而不是罗列禁令**——"回答要简短"比"不要啰嗦"更有效
+- 长度不是问题。本地模型吃长 system 不吃力，真正的限制是你的上下文窗口
+
+A few thousand characters of continuous prose loses the model's attention. Structure it: hard constraints in their own block up front, the persona split into named sections, and phrased as positive instructions rather than prohibitions. Length itself is fine — a local model will happily carry a long system prompt; the real limit is your context window.
+
+### `prepend` 是默认，也是多数情况下的正确选择
+
+`prepend` 把你的内容放在 DSH 原有 system 之前，原来的工具说明和运行上下文都还在。绝大多数自定义人格该用它。
+
+只有当你**确定要覆盖** DSH 的默认行为，且清楚后果时，才用 `replace`。
+
+`prepend` keeps DSH's own system prompt (tool docs, runtime context) intact and puts yours in front. That is what almost every persona wants. Reserve `replace` for cases where you deliberately want to override the defaults and understand what you are dropping.
 
 ---
 
