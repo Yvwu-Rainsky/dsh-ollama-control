@@ -133,9 +133,19 @@ if (-not $node) {
 if (-not $node -or -not (Test-Path $node)) { $node = 'node' }
 
 Remove-Item (Join-Path $dstDir 'adapter.err.log') -ErrorAction SilentlyContinue
+
+# 端口通过环境变量传给代理：代理读 ADAPTER_PORT / OLLAMA_PORT，
+# 而 cmd.exe 拉起的子进程只继承进程环境，所以要在启动前设好。
+$env:ADAPTER_PORT = "$AdapterPort"
+$env:OLLAMA_PORT  = "$OllamaPort"
+
 $cmd = "/c start `"ollama-adapter`" /b `"$node`" `"$dstAdapter`" > `"$dstDir\adapter.log`" 2> `"$dstDir\adapter.err.log`""
 Start-Process -FilePath 'cmd.exe' -ArgumentList $cmd -WindowStyle Hidden
 Start-Sleep -Seconds 3
+
+# 清理，避免污染后续命令
+Remove-Item Env:\ADAPTER_PORT -ErrorAction SilentlyContinue
+Remove-Item Env:\OLLAMA_PORT  -ErrorAction SilentlyContinue
 
 # 验证
 Say ""
