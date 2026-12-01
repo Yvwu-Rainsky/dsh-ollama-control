@@ -312,6 +312,27 @@ Injection mode followed the same logic: it started as a dropdown calling `/setmo
 
 ---
 
+## 已验证环境 / Verified on
+
+实际跑过并测出上面那些数字的机器：
+
+| 项 | 值 |
+|---|---|
+| 系统 | Windows 11 家庭版 26300 |
+| Ollama | 0.40.19 |
+| GPU | RTX 4060 Laptop, 8188 MiB |
+| CPU | Ryzen 7 8845H |
+| 内存 | 32 GB |
+| 模型 | `qwen3.5:4b` / Q4_K_M / 4.2B，`num_ctx=65536` |
+
+**没验证过**：macOS、Linux、其他 DSH 版本、其他 Ollama 版本、非 NVIDIA 显卡。
+
+`install.ps1` 是 PowerShell 脚本，调用 `notepad` 打开文件——Windows 专有。其他平台需要自己替换这两处。
+
+The machine every number above came from. **Not verified**: macOS, Linux, other DSH versions, other Ollama versions, non-NVIDIA GPUs. `install.ps1` is PowerShell and shells out to `notepad`, so both are Windows-specific.
+
+---
+
 ## 测试 / Tests
 
 ```powershell
