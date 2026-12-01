@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mode-'))
 process.env.OLLAMA_PROMPTS_DIR = tmp
 
-const mod = await import(pathToFileURL(path.resolve('index.js')).href)
+const mod = await import(pathToFileURL(path.resolve(import.meta.dirname, '..', 'index.js')).href)
 const routes = new Map()
 mod.apply({
   effect: f => f(),

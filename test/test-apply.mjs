@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const PLUGIN = path.resolve('index.js')
+const PLUGIN = path.resolve(import.meta.dirname, '..', 'index.js')
 
 function makeHarness() {
   const routes = new Map()

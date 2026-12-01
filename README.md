@@ -218,8 +218,8 @@ Get-Content "<OllamaHome>\ollama-console.log" -Tail 20  # 面板操作日志
 面板底部有版本号，对不上说明浏览器跑的是旧 bundle，`Ctrl+Shift+R` 硬刷新。
 The panel footer shows a build stamp; if it is stale, hard-refresh with `Ctrl+Shift+R`.
 
-更多见 [TROUBLESHOOT.md](TROUBLESHOOT.md)。
-See [TROUBLESHOOT.md](TROUBLESHOOT.md) for more.
+更多见 [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md)。
+See [docs/TROUBLESHOOT.md](docs/TROUBLESHOOT.md) for more.
 
 ---
 
@@ -259,17 +259,20 @@ Injection mode followed the same logic: it started as a dropdown calling `/setmo
 ## 测试 / Tests
 
 ```powershell
-node test-real.mjs      # 10 个 — 对生产文件的真实往返
-node test-open.mjs      #  7 个 — 打开路由（含路径穿越防护）
-node test-mode.mjs      # 14 个 — 注入方式切换，正文不变
-node test-client.mjs    # 15 个 — 前端组件渲染
-node test-store.mjs     # 29 个 — 文件读写
-node test-apply.mjs     # 21 个 — 路由集成
-node test-adapter.mjs   # 15 个 — 注入逻辑
+node test/test-real.mjs      # 10 个 — 对生产文件的真实往返
+node test/test-open.mjs      #  7 个 — 打开路由（含路径穿越防护）
+node test/test-mode.mjs      # 14 个 — 注入方式切换，正文不变
+node test/test-client.mjs    # 15 个 — 前端组件渲染
+node test/test-store.mjs     # 29 个 — 文件读写
+node test/test-apply.mjs     # 21 个 — 路由集成
+node test/test-adapter.mjs   # 15 个 — 注入逻辑
+node test/test-editor.mjs    # 12 个 — 编辑往返（新建/保存/重开）
 ```
 
-共 111 个，全过。测试用的模型名是占位符，不需要真实存在。
-111 total, all passing. Model names in tests are placeholders and need not exist.
+共 123 个，全过。也可以用 
+pm test 一次跑完。测试用的模型名是占位符，不需要真实存在。
+123 total, all passing. Run them all with 
+pm test. Model names in tests are placeholders and need not exist.
 
 `test-real.mjs` 默认读 `<OllamaHome>\prompts\` 下第一个 `.txt`；也可用 `TEST_PROMPT_FILE` 指定。目录为空时优雅跳过。
 

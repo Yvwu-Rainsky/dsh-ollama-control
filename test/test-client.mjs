@@ -5,7 +5,7 @@ import assert from 'node:assert'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const source = fs.readFileSync(path.resolve('client.js'), 'utf8')
+const source = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'client.js'), 'utf8')
 
 // ─── React 桩 ──────────────────────────────────────────────────────────────
 

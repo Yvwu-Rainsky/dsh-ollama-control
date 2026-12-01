@@ -13,7 +13,7 @@ process.env.OLLAMA_PROMPTS_DIR = tmp
 
 // ─── 真实后端 ──────────────────────────────────────────────────────────────
 
-const mod = await import(pathToFileURL(path.resolve('index.js')).href)
+const mod = await import(pathToFileURL(path.resolve(import.meta.dirname, '..', 'index.js')).href)
 const routes = new Map()
 mod.apply({
   effect: f => f(),
@@ -35,7 +35,7 @@ async function GET() {
 }
 async function POST(p) {
   const { c, res } = mkRes()
-  await routes.get('/ollama-console/prompts')(mkReq(p), res)
+  await routes.get('/ollama-console/prompts')(mkReq(p, 'POST'), res)
   return { status: c.status, ...JSON.parse(c.body) }
 }
 

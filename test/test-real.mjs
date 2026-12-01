@@ -35,7 +35,7 @@ if (!TARGET || !fs.existsSync(TARGET)) {
 const beforeSize = fs.statSync(TARGET).size
 const beforeText = fs.readFileSync(TARGET, 'utf8')
 
-const mod = await import(pathToFileURL(path.resolve('index.js')).href)
+const mod = await import(pathToFileURL(path.resolve(import.meta.dirname, '..', 'index.js')).href)
 const routes = new Map()
 mod.apply({
   effect: f => f(),
