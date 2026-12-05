@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
     const API = '/ollama-console'
 
     // Shown in the panel footer so a stale browser bundle is obvious at a glance.
-    const BUILD = 'v6-allext-2026-11-30'
+    const BUILD = 'v7-timeout-2026-12-05'
 
     // The footer button and the overlay panel live in two different slots, so
     // they cannot share React state. This tiny bus is the whole coupling.
@@ -243,7 +243,11 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         mounted.current = true
-        return () => { mounted.current = false }
+        return () => {
+          // NOT setting mounted.current = false: StrictMode's mount -> unmount
+          // -> mount leaves it false, which then swallows every later
+          // setError/setBusy and strands the editor buttons on "打开中…".
+        }
       }, [])
 
       const load = useCallback(async (keepSelection = true) => {
@@ -286,7 +290,7 @@ window.__ModuleLoader__.load({
         } catch (e) {
           if (mounted.current) setError(e instanceof Error ? e.message : String(e))
         } finally {
-          if (mounted.current) setBusy('')
+          setBusy('')
         }
       }, [onNotice])
 
@@ -302,7 +306,7 @@ window.__ModuleLoader__.load({
         } catch (e) {
           if (mounted.current) setError(e instanceof Error ? e.message : String(e))
         } finally {
-          if (mounted.current) setBusy('')
+          setBusy('')
         }
       }, [doc])
 
@@ -462,7 +466,12 @@ window.__ModuleLoader__.load({
         mounted.current = true
         const register = () => setOpen(true)
         openers.add(register)
-        return () => { openers.delete(register); mounted.current = false }
+        return () => {
+          openers.delete(register)
+          // Do NOT set mounted.current = false here. Under StrictMode React runs
+          // mount -> unmount -> mount, and the unmount cleanup would leave it
+          // false forever, silently blocking every setStatus/setLog afterwards.
+        }
       }, [])
 
       const refresh = useCallback(async () => {
@@ -489,16 +498,20 @@ window.__ModuleLoader__.load({
       }, [open, refresh])
 
       const act = useCallback(async (verb) => {
+        // Visible in the browser console; proves the click reached the handler.
+        console.log(`[ollama-console] act(${verb}) build=${BUILD}`)
         setBusy(verb)
-        setLog('')
+        setLog(`请求 ${verb}…`)
         try {
           // start/stop run a PowerShell script; give them room, but not forever.
           const response = await fetchTimed(`${API}/${verb}`, { method: 'POST' }, 90000)
+          console.log(`[ollama-console] act(${verb}) -> HTTP ${response.status}`)
           const data = await response.json()
           setLog(data.output || (data.ok ? '完成' : '失败'))
           await refresh()
         } catch (error) {
-          setLog(String(error && error.message ? error.message : error))
+          console.error(`[ollama-console] act(${verb}) failed:`, error)
+          setLog(`请求失败：${error && error.message ? error.message : error}`)
         } finally {
           // Clear unconditionally: a closed-then-reopened panel would otherwise
           // keep the button disabled forever, because mounted.current is false.
@@ -596,6 +609,9 @@ window.__ModuleLoader__.load({
             ),
 
           notice ? h('div', { style: { ...styles.saved, marginTop: 8 } }, notice) : null,
+          h('div', {
+            style: { ...styles.mono, marginTop: 8, opacity: 0.35, fontSize: 11, textAlign: 'right' },
+          }, BUILD),
         ),
       )
     }

@@ -150,7 +150,11 @@ test('切回窗口时自动刷新', () => {
 })
 
 test('版本号包含 BUILD 常量', () => {
-  assert.match(source, /const BUILD = 'v6-allext-/)
+  // Any build stamp is fine; pinning the exact string made this fail on every
+  // release bump without catching anything.
+  assert.match(source, /const BUILD = 'v\d+-[^']+'/)
+  // And it must actually be rendered, or a stale bundle stays invisible.
+  assert.ok(source.includes('}, BUILD)'), '状态页应渲染 BUILD')
 })
 
 test('预览有长度上限，不会渲染 33KB', () => {
