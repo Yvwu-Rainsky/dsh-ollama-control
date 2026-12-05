@@ -451,9 +451,13 @@ export function apply(ctx) {
       path: '/ollama-console/start',
       handler: async (request, response) => {
         if (!requireMethod(request, response, 'POST')) return
-        const result = await runEnsureScript()
-        const [ollamaUp, adapterUp] = await Promise.all([probePort(OLLAMA_PORT), probePort(ADAPTER_PORT)])
-        sendJson(response, 200, { ...result, ollamaUp, adapterUp })
+        // Fire-and-forget: the script takes seconds and the panel already polls
+        // /status, so waiting here only risks a stalled fetch with no upside.
+        // Log the outcome for anyone reading the file trail.
+        void runEnsureScript().then(result => {
+          log(`start -> ${result.ok ? 'ok' : 'failed'}: ${result.output.replace(/\s+/g, ' ').slice(0, 200)}`)
+        })
+        sendJson(response, 202, { ok: true, accepted: 'start', note: '已在后台执行，稍后看状态' })
       },
     })
 
@@ -463,11 +467,12 @@ export function apply(ctx) {
       handler: async (request, response) => {
         if (!requireMethod(request, response, 'POST')) return
         await readJsonBody(request)
-        const result = await stopServices()
-        // Give the OS a moment to release the listening sockets.
-        await new Promise(resolve => setTimeout(resolve, 1200))
-        const [ollamaUp, adapterUp] = await Promise.all([probePort(OLLAMA_PORT), probePort(ADAPTER_PORT)])
-        sendJson(response, 200, { ...result, ollamaUp, adapterUp })
+        // Fire-and-forget for the same reason as /start: polling reports the
+        // result, so the request does not need to wait for the kill to land.
+        void stopServices().then(result => {
+          log(`stop -> ${result.ok ? 'ok' : 'failed'}: ${result.output.replace(/\s+/g, ' ').slice(0, 200)}`)
+        })
+        sendJson(response, 202, { ok: true, accepted: 'stop', note: '已在后台执行，稍后看状态' })
       },
     })
 

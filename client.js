@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
     const API = '/ollama-console'
 
     // Shown in the panel footer so a stale browser bundle is obvious at a glance.
-    const BUILD = 'v7-timeout-2026-12-05'
+    const BUILD = 'v8-async-2026-12-05'
 
     // The footer button and the overlay panel live in two different slots, so
     // they cannot share React state. This tiny bus is the whole coupling.
@@ -498,25 +498,25 @@ window.__ModuleLoader__.load({
       }, [open, refresh])
 
       const act = useCallback(async (verb) => {
-        // Visible in the browser console; proves the click reached the handler.
         console.log(`[ollama-console] act(${verb}) build=${BUILD}`)
+        // These commands are fire-and-forget: the host returns 202 immediately
+        // and runs the script in the background. The panel's own poll reports
+        // the real state, so the button must never wait on the outcome.
         setBusy(verb)
-        setLog(`请求 ${verb}…`)
+        setLog(`已发送 ${verb}，状态会自动更新…`)
         try {
-          // start/stop run a PowerShell script; give them room, but not forever.
-          const response = await fetchTimed(`${API}/${verb}`, { method: 'POST' }, 90000)
+          const response = await fetchTimed(`${API}/${verb}`, { method: 'POST' }, 15000)
           console.log(`[ollama-console] act(${verb}) -> HTTP ${response.status}`)
-          const data = await response.json()
-          setLog(data.output || (data.ok ? '完成' : '失败'))
-          await refresh()
+          // Drain the body so the connection is released, but don't depend on it.
+          response.json().catch(() => null)
         } catch (error) {
           console.error(`[ollama-console] act(${verb}) failed:`, error)
-          setLog(`请求失败：${error && error.message ? error.message : error}`)
+          setLog(`发送失败：${error && error.message ? error.message : error}`)
         } finally {
-          // Clear unconditionally: a closed-then-reopened panel would otherwise
-          // keep the button disabled forever, because mounted.current is false.
           setBusy('')
         }
+        // Kick a status read shortly after so the UI reflects the change.
+        setTimeout(() => { void refresh() }, 1500)
       }, [refresh])
 
       if (!open) return null
