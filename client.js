@@ -161,13 +161,33 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * fetch with a deadline. Without one a stalled request leaves the panel
+     * stuck on "启动中…" until the browser gives up minutes later, which reads
+     * as a hang rather than an error.
+     */
+    async function fetchTimed(url, options = {}, timeoutMs = 15000) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), timeoutMs)
+      try {
+        return await fetch(url, { ...options, signal: controller.signal })
+      } catch (error) {
+        if (error && error.name === 'AbortError') {
+          throw new Error(`请求超时（${Math.round(timeoutMs / 1000)} 秒）`)
+        }
+        throw new Error(error && error.message ? error.message : '网络请求失败')
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
     async function fetchStatus() {
-      const response = await fetch(`${API}/status`, { cache: 'no-store' })
+      const response = await fetchTimed(`${API}/status`, { cache: 'no-store' }, 10000)
       return readJson(response, '读取状态')
     }
 
     async function fetchPrompts() {
-      const response = await fetch(`${API}/prompts`, { cache: 'no-store' })
+      const response = await fetchTimed(`${API}/prompts`, { cache: 'no-store' }, 10000)
       return readJson(response, '读取提示词')
     }
 
@@ -176,11 +196,11 @@ window.__ModuleLoader__.load({
      * never goes through JSON escaping on disk.
      */
     async function postPrompts(payload) {
-      const response = await fetch(`${API}/prompts`, {
+      const response = await fetchTimed(`${API}/prompts`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
-      })
+      }, 15000)
       return readJson(response, '保存提示词')
     }
 
@@ -198,11 +218,11 @@ window.__ModuleLoader__.load({
 
     /** Ask the host to open a rule's .txt in the OS editor (or reveal the folder). */
     async function openPrompts(model, file) {
-      const response = await fetch(`${API}/open`, {
+      const response = await fetchTimed(`${API}/open`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(file ? { file } : model ? { model } : { target: 'dir' }),
-      })
+      }, 15000)
       return readJson(response, '打开文件')
     }
 
@@ -436,6 +456,7 @@ window.__ModuleLoader__.load({
       const [log, setLog] = useState('')
       const [notice, setNotice] = useState('')
       const mounted = useRef(true)
+      const polling = useRef(false)
 
       useEffect(() => {
         mounted.current = true
@@ -445,11 +466,17 @@ window.__ModuleLoader__.load({
       }, [])
 
       const refresh = useCallback(async () => {
+        // Skip if the previous poll is still in flight; otherwise a slow host
+        // stacks requests every 5 s and they all resolve out of order.
+        if (polling.current) return
+        polling.current = true
         try {
           const data = await fetchStatus()
           if (mounted.current) setStatus(data)
         } catch (error) {
-          if (mounted.current) setStatus({ error: String(error) })
+          if (mounted.current) setStatus({ error: String(error && error.message ? error.message : error) })
+        } finally {
+          polling.current = false
         }
       }, [])
 
@@ -465,14 +492,17 @@ window.__ModuleLoader__.load({
         setBusy(verb)
         setLog('')
         try {
-          const response = await fetch(`${API}/${verb}`, { method: 'POST' })
+          // start/stop run a PowerShell script; give them room, but not forever.
+          const response = await fetchTimed(`${API}/${verb}`, { method: 'POST' }, 90000)
           const data = await response.json()
-          if (mounted.current) setLog(data.output || (data.ok ? '完成' : '失败'))
+          setLog(data.output || (data.ok ? '完成' : '失败'))
           await refresh()
         } catch (error) {
-          if (mounted.current) setLog(String(error))
+          setLog(String(error && error.message ? error.message : error))
         } finally {
-          if (mounted.current) setBusy('')
+          // Clear unconditionally: a closed-then-reopened panel would otherwise
+          // keep the button disabled forever, because mounted.current is false.
+          setBusy('')
         }
       }, [refresh])
 
