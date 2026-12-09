@@ -425,15 +425,18 @@ window.__ModuleLoader__.load({
 
     /** Footer trigger: a status dot plus a label, polling gently for the dot. */
     function FooterButton() {
-      const [anyUp, setAnyUp] = useState(false)
+      const [ollamaUp, setOllamaUp] = useState(false)
       useEffect(() => {
         let alive = true
         const tick = async () => {
           try {
             const data = await fetchStatus()
-            if (alive) setAnyUp(Boolean(data?.ollama?.up || data?.adapter?.up))
+            // Tracks Ollama only. The adapter is auto-started by DSH at boot, so
+            // folding it in here would keep this dot green while the one service
+            // the user actually has to start by hand is down.
+            if (alive) setOllamaUp(Boolean(data?.ollama?.up))
           } catch {
-            if (alive) setAnyUp(false)
+            if (alive) setOllamaUp(false)
           }
         }
         tick()
@@ -442,11 +445,11 @@ window.__ModuleLoader__.load({
       }, [])
       return h('button', {
         type: 'button',
-        title: anyUp ? 'Ollama 运行中 — 打开控制台' : 'Ollama 已停止 — 打开控制台',
+        title: ollamaUp ? 'Ollama 运行中 — 打开控制台' : 'Ollama 已停止 — 打开控制台',
         onClick: requestOpen,
         style: styles.footBtn,
       },
-        h('span', { style: styles.dot(anyUp) }),
+        h('span', { style: styles.dot(ollamaUp) }),
         h('span', null, 'Ollama'),
       )
     }
@@ -523,6 +526,8 @@ window.__ModuleLoader__.load({
 
       const ollamaUp = Boolean(status?.ollama?.up)
       const adapterUp = Boolean(status?.adapter?.up)
+      // Stop is enabled while *either* service runs — unrelated to what the dots
+      // above report, which track each service on its own.
       const anyUp = ollamaUp || adapterUp
       const gpu = status?.gpu
       const models = Array.isArray(status?.models) ? status.models : []
@@ -562,6 +567,9 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.row },
             h('span', { style: styles.label }, '适配代理 (11435)'),
             h('span', { style: styles.pill },
+              // Monitored for real, same as Ollama: a red light here means the
+              // adapter really is down. It is auto-started at DSH boot, so red
+              // should be rare — but "should be green" is not "report green".
               h('span', { style: styles.dot(adapterUp) }),
               h('span', null, adapterUp ? '运行中' : '已停止'),
             ),

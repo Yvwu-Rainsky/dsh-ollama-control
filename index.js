@@ -174,6 +174,75 @@ function runEnsureScript() {
   })
 }
 
+/**
+ * Start ONLY the adapter, never Ollama.
+ *
+ * The two services are deliberately not started together. DSH needs the adapter
+ * up at boot so its `ollama` provider has a reachable upstream; whether Ollama
+ * itself is running is the user's call, and starting it silently would load a
+ * multi-gigabyte model onto the GPU without being asked.
+ *
+ * Resolves to { started: boolean, reason?: string } instead of throwing: a
+ * failure here must not stop the plugin from loading.
+ */
+function startAdapterOnly() {
+  return new Promise(resolve => {
+    if (!fs.existsSync(ADAPTER_SCRIPT)) {
+      resolve({ started: false, reason: `missing ${ADAPTER_SCRIPT}` })
+      return
+    }
+
+    probePort(ADAPTER_PORT).then(alreadyUp => {
+      if (alreadyUp) {
+        resolve({ started: false, reason: 'already running' })
+        return
+      }
+
+      let child
+      try {
+        // The adapter needs to know where Ollama lives and which port to bind;
+        // inherited from this process so OLLAMA_HOME / port overrides flow down.
+        child = spawn(process.execPath, [ADAPTER_SCRIPT], {
+          windowsHide: true,
+          detached: true,
+          stdio: 'ignore',
+          env: {
+            ...process.env,
+            OLLAMA_PORT: String(OLLAMA_PORT),
+            ADAPTER_PORT: String(ADAPTER_PORT),
+          },
+        })
+      } catch (error) {
+        resolve({ started: false, reason: error instanceof Error ? error.message : String(error) })
+        return
+      }
+
+      child.on('error', error => resolve({ started: false, reason: error.message }))
+      // Detach so the adapter outlives a DSH restart; it is stopped explicitly.
+      child.unref()
+
+      // Give it a moment to bind, then confirm rather than assume.
+      let tries = 0
+      const tick = () => {
+        probePort(ADAPTER_PORT).then(up => {
+          if (up) {
+            log(`adapter autostart: listening on ${ADAPTER_PORT}`)
+            resolve({ started: true })
+            return
+          }
+          if (++tries >= 20) {
+            log(`adapter autostart: did not bind port ${ADAPTER_PORT}`)
+            resolve({ started: false, reason: 'bind timeout' })
+            return
+          }
+          setTimeout(tick, 250)
+        })
+      }
+      setTimeout(tick, 250)
+    })
+  })
+}
+
 /** Stop the Ollama server and the adapter, leaving unrelated node processes alone. */
 function stopServices() {
   return new Promise(resolve => {
@@ -420,6 +489,12 @@ function requireMethod(request, response, expected) {
 
 export function apply(ctx) {
   ctx.effect(() => {
+    // Boot-time: bring the adapter up so DSH's ollama provider is never pointing
+    // at a dead port. Ollama itself stays untouched — a missing model is reported
+    // as a red light, not silently fixed by loading gigabytes onto the GPU.
+    // Fire-and-forget: plugin registration must not wait on a child process.
+    void startAdapterOnly()
+
     const disposeStatus = ctx.webServer.register({
       kind: 'exact',
       path: '/ollama-console/status',
